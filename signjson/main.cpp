@@ -93,6 +93,10 @@ main(int argc, char **argv)
 	args::ArgumentParser parser("Sign a JSON file using EmbeddedJSONSignature.", "");
     args::HelpFlag help(parser, "help", "Display this help menu", {'h', "help"});
     args::ValueFlag<std::string> secretkey(parser, "secretkey", "The base64-encoded secretkey", {'k'});
+    args::Flag v2(parser, "v2", "Sign with a v2 (composite ML-DSA-65 + Ed25519) signature, using a v2 secretkey", {"v2"});
+    args::ValueFlag<std::string> context(parser, "context", "The v2 signature context (required with --v2)", {"context"});
+    args::Flag generateKeypair(parser, "generate-keypair", "Generate a new v2 keypair, and print it", {"generate-keypair"});
+    args::Flag publicKey(parser, "public-key", "Print the v2 public key for the v2 secretkey", {"public-key"});
     args::PositionalList<std::string> jsonfiles(parser, "jsonfiles", "A list of json files to sign");
     try
     {
@@ -115,12 +119,50 @@ main(int argc, char **argv)
         std::cerr << parser;
         return 1;
     }
+	if (generateKeypair)
+	{
+		try
+		{
+			const auto keyPair = EmbeddedJSONSignature::generateKeyPairV2();
+			std::cout << "secretkey: " << keyPair.base64SecretKey << std::endl;
+			std::cout << "publickey: " << keyPair.base64PublicKey << std::endl;
+		}
+		catch (const std::exception& e)
+		{
+			std::cerr << "Failed to generate a keypair with error: " << e.what() << std::endl;
+			return 1;
+		}
+		return 0;
+	}
     if (!secretkey)
 	{
 		std::cerr << "Missing required secretkey parameter" << std::endl;
 		return 1;
 	}
 	std::string b64_secretKey = args::get(secretkey);
+	if (publicKey)
+	{
+		try
+		{
+			std::cout << EmbeddedJSONSignature::publicKeyFromSecretKeyV2(b64_secretKey) << std::endl;
+		}
+		catch (const std::exception& e)
+		{
+			std::cerr << "Failed to get the public key with error: " << e.what() << std::endl;
+			return 1;
+		}
+		return 0;
+	}
+	if (v2 && !context)
+	{
+		std::cerr << "Missing required context parameter (for --v2)" << std::endl;
+		return 1;
+	}
+	if (context && !v2)
+	{
+		std::cerr << "The context parameter requires --v2" << std::endl;
+		return 1;
+	}
 	bool failedAFile = false;
     if (jsonfiles)
 	{
@@ -136,7 +178,14 @@ main(int argc, char **argv)
 			std::string signedJson;
 			try
 			{
-				signedJson = EmbeddedJSONSignature::signJson(originalJson, b64_secretKey);
+				if (v2)
+				{
+					signedJson = EmbeddedJSONSignature::signJsonV2(originalJson, b64_secretKey, args::get(context));
+				}
+				else
+				{
+					signedJson = EmbeddedJSONSignature::signJson(originalJson, b64_secretKey);
+				}
 			}
 			catch (const std::exception& e)
 			{
