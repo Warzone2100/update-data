@@ -35,18 +35,12 @@ jobs:
           CHANGELOG_DIR="${GITHUB_WORKSPACE}/temp/changes"
           mkdir -p "${CHANGELOG_DIR}"
           echo "CHANGELOG_DIR=${CHANGELOG_DIR}" >> $GITHUB_OUTPUT
-      - name: Fetch latest GitHub Release info
-        uses: past-due/fetch-release-info@master
-        with:
-          github_repo: 'Warzone2100/warzone2100'
-          github_token: '${{ secrets.GITHUB_TOKEN }}'
-          output_directory: '${{ github.workspace }}/data/github_releases'
-          cache_directory: '${{ github.workspace }}/_tmp_cache_data/github_releases'
-      - name: Fetch first page of GitHub releases list
+      - name: Fetch GitHub Release info
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          curl -H "Authorization: token ${GITHUB_TOKEN}" -s "https://api.github.com/repos/Warzone2100/warzone2100/releases" > "${GITHUB_WORKSPACE}/data/github_releases/index.json"
+          gh api "repos/Warzone2100/warzone2100/releases/latest" > "${GITHUB_WORKSPACE}/data/github_releases/latest.json"
+          gh api "repos/Warzone2100/warzone2100/releases" > "${GITHUB_WORKSPACE}/data/github_releases/index.json"
       - name: Fetch latest successful master commit info
         working-directory: "${{ github.workspace }}/data/master_branch"
         env:
