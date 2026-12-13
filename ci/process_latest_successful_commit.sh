@@ -3,7 +3,7 @@
 # Expects the following environment variables to be set:
 # GITHUB_REPOSITORY = "org/repo"
 # BRANCH = "master"
-# GITHUB_TOKEN
+# GH_TOKEN (for the GitHub CLI)
 
 if [ -z "${GITHUB_REPOSITORY}" ]; then
   echo "- GITHUB_REPOSITORY environment variable is not set"
@@ -15,8 +15,8 @@ if [ -z "${BRANCH}" ]; then
   exit 1
 fi
 
-if [ -z "${GITHUB_TOKEN}" ]; then
-  echo "- GITHUB_TOKEN environment variable is not set"
+if [ -z "${GH_TOKEN}" ]; then
+  echo "- GH_TOKEN environment variable is not set"
   exit 1
 fi
 
@@ -27,14 +27,9 @@ LATEST_COMMIT_FULL_DATA=""
 
 while [ $PAGE -le 5 ]; do
   
-  PAGE_QUERY=""
-  if [ "${PAGE}" -gt "1" ]; then
-    PAGE_QUERY="&page=${PAGE}"
-  fi
-  
   echo "----------"
   echo "Fetching page ${PAGE} of commits for ${BRANCH} branch of: ${GITHUB_REPOSITORY}"
-  COMMITS_DATA=$(curl -H "Authorization: token ${GITHUB_TOKEN}" -s "https://api.github.com/repos/${GITHUB_REPOSITORY}/commits?sha=${BRANCH}${PAGE_QUERY}")
+  COMMITS_DATA=$(gh api "repos/${GITHUB_REPOSITORY}/commits?sha=${BRANCH}&page=${PAGE}") || exit 1
   COMMIT_SHA_LIST=$(echo "${COMMITS_DATA}" | jq --raw-output '.[] | .sha')
 
   while IFS= read -r commit_sha; do
@@ -44,8 +39,7 @@ while [ $PAGE -le 5 ]; do
     DESIRED_SLUGS='["github-actions"]'
   
     # Get list of check runs for the commit
-    CHECK_RUNS=$(curl -H "Authorization: token ${GITHUB_TOKEN}" -H "Accept: application/vnd.github.antiope-preview+json" -s \
-        "https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${commit_sha}/check-runs")
+    CHECK_RUNS=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${commit_sha}/check-runs") || exit 1
   
     # Verify that this contains check runs
     CHECK_COUNT=$(echo "${CHECK_RUNS}" | jq --raw-output '.total_count')
@@ -112,12 +106,16 @@ echo "${LATEST_COMMIT_FULL_DATA}" > "latest_successful_commit_tmp.json"
 # Now get some additional data:
 LATEST_COMMIT_NODE_ID="$(echo "${LATEST_COMMIT_FULL_DATA}" | jq --raw-output '.node_id')"
 echo "LATEST_COMMIT_NODE_ID=${LATEST_COMMIT_NODE_ID}"
-NODE_INFO="$(curl -H "Authorization: bearer ${GITHUB_TOKEN}" -X POST -d " \
- { \
-   \"query\": \"{ node(id: \\\"${LATEST_COMMIT_NODE_ID}\\\") { ... on Commit { id, oid, url, history(first: 0) { totalCount } } } }\" \
- } \
-" -s "https://api.github.com/graphql")"
-LATEST_COMMIT_COUNT="$(echo "${NODE_INFO}" | jq --raw-output '.data.node.history.totalCount')"
+LATEST_COMMIT_COUNT="$(gh api graphql \
+  -f query='query($id: ID!) { node(id: $id) { ... on Commit { history(first: 0) { totalCount } } } }' \
+  -f id="${LATEST_COMMIT_NODE_ID}" \
+  --jq '.data.node.history.totalCount')" || exit 1
 echo "LATEST_COMMIT_COUNT=${LATEST_COMMIT_COUNT}"
+case $LATEST_COMMIT_COUNT in
+    ''|*[!0-9]*)
+      echo "- Unable to get the commit count"
+      exit 1
+      ;;
+esac
 echo "{ \"wz_history\": { \"commit_count\": \"${LATEST_COMMIT_COUNT}\" } }" > "additional_commit_data.json"
 jq -s '.[0] * .[1]' "latest_successful_commit_tmp.json" "additional_commit_data.json" > "latest_successful_commit.json"

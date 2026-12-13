@@ -44,7 +44,7 @@ jobs:
       - name: Fetch latest successful master commit info
         working-directory: "${{ github.workspace }}/data/master_branch"
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           GITHUB_REPOSITORY="Warzone2100/warzone2100" BRANCH="master" "${GITHUB_WORKSPACE}/master/ci/process_latest_successful_commit.sh"
       - name: Generate updates.json
