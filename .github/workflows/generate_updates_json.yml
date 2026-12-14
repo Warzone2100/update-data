@@ -29,6 +29,7 @@ jobs:
           mkdir -p "${GITHUB_WORKSPACE}/data/master_branch"
           mkdir -p "${GITHUB_WORKSPACE}/data/github_releases"
           mkdir -p "${GITHUB_WORKSPACE}/data/generated"
+          mkdir -p "${GITHUB_WORKSPACE}/data/generated/v2"
           mkdir -p "${GITHUB_WORKSPACE}/data/tmp"
           mkdir -p "${GITHUB_WORKSPACE}/data/signjson/build"
           mkdir -p "${GITHUB_WORKSPACE}/data/signjson/bin"
@@ -69,6 +70,11 @@ jobs:
           cat "compat.json" | jq -c . > "compat.min.json"
           rm "compat.json"
           mv "compat.min.json" "wz2100_compat.json"
+      - name: Copy WZ .json for v2 signatures
+        working-directory: "${{ github.workspace }}/data/generated"
+        run: |
+          cp "wz2100.json" "v2/wz2100.json"
+          cp "wz2100_compat.json" "v2/wz2100_compat.json"
       - name: Compile signjson tool
         working-directory: "${{ github.workspace }}/data/signjson/build"
         run: |
@@ -81,6 +87,10 @@ jobs:
           "${GITHUB_WORKSPACE}/data/signjson/bin/signjson" -k "${{ secrets.SIGNJSON_B64_SECRETKEY }}" "wz2100.json"
           echo "Signing wz2100_compat.json"
           "${GITHUB_WORKSPACE}/data/signjson/bin/signjson" -k "${{ secrets.SIGNJSON_B64_SECRETKEY }}" "wz2100_compat.json"
+          echo "Signing v2/wz2100.json"
+          "${GITHUB_WORKSPACE}/data/signjson/bin/signjson" --v2 --context "wz2100-updates" -k "${{ secrets.SIGNJSON_V2_B64_SECRETKEY }}" "v2/wz2100.json"
+          echo "Signing v2/wz2100_compat.json"
+          "${GITHUB_WORKSPACE}/data/signjson/bin/signjson" --v2 --context "wz2100-compat" -k "${{ secrets.SIGNJSON_V2_B64_SECRETKEY }}" "v2/wz2100_compat.json"
       - name: Checkout gh-pages branch
         uses: actions/checkout@v3
         with:
@@ -91,11 +101,12 @@ jobs:
         id: copy_updates
         run: |
           COPIED_ANY_FILES=0
-          for NEW_FILE in ${GITHUB_WORKSPACE}/data/generated/*.json; do
+          for NEW_FILE in ${GITHUB_WORKSPACE}/data/generated/*.json ${GITHUB_WORKSPACE}/data/generated/v2/*.json; do
             [ -e "$NEW_FILE" ] || continue
-            EXISTING_FILE="${GITHUB_WORKSPACE}/gh-pages/$(basename "$NEW_FILE")"
+            NEW_FILE_PATH="${NEW_FILE#${GITHUB_WORKSPACE}/data/generated/}"
+            EXISTING_FILE="${GITHUB_WORKSPACE}/gh-pages/${NEW_FILE_PATH}"
             if [[ "${{ github.event.action }}" != "scheduled_update" ]] && [ -f "${EXISTING_FILE}" ]; then
-              FILTERED_KEYS='["SIGNATURE","validThru"]'
+              FILTERED_KEYS='["SIGNATURE","SIGNATURE2","validThru"]'
               NEW_FILTERED="${GITHUB_WORKSPACE}/data/tmp/new_filtered.json"
               EXISTING_FILTERED="${GITHUB_WORKSPACE}/data/tmp/old_filtered.json"
               jq --argjson filtered_keys ''"${FILTERED_KEYS}"'' -cS '. | with_entries( select( .key as $key | $filtered_keys | index($key) == null ) )' "${NEW_FILE}" > "${NEW_FILTERED}"
@@ -103,11 +114,12 @@ jobs:
               CMP_STATUS=$(cmp -s "${NEW_FILTERED}" "${EXISTING_FILTERED}" && echo "0" || echo "1")
               if [[ $CMP_STATUS = 0 ]]; then
                 # Files are effectively the same
-                echo "Skipping copy of newly-generated file (content is equal): $(basename "$NEW_FILE")"
+                echo "Skipping copy of newly-generated file (content is equal): ${NEW_FILE_PATH}"
                 continue
               fi
             fi
-            echo "Copying newly-generated file: $(basename "$NEW_FILE")"
+            echo "Copying newly-generated file: ${NEW_FILE_PATH}"
+            mkdir -p "$(dirname "${EXISTING_FILE}")"
             cp "${NEW_FILE}" "${EXISTING_FILE}"
             COPIED_ANY_FILES=1
           done
